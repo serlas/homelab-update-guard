@@ -168,6 +168,52 @@ def microcode(doc, observed, at):
     return result("ok", "baseline-met-and-kernel-reports-full", **facts)
 
 
+def pool_id(value):
+    # Local aliases, not paths, device identifiers, or a full zpool name grammar.
+    need(isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}", value),
+         "invalid-pool-id")
+    return value
+
+
+def pool_evidence(record):
+    health = record.get("health")
+    if health in ("DEGRADED", "FAULTED", "OFFLINE", "UNAVAIL", "REMOVED", "SUSPENDED"):
+        return result("hold", "pool-not-online")
+    errors = record.get("known_data_errors")
+    if type(errors) is int and errors > 0:
+        return result("hold", "known-data-errors")
+    scan = record.get("scan")
+    if scan in ("scrubbing", "resilvering", "paused"):
+        return result("hold", "scan-not-idle")
+    if health != "ONLINE" or type(errors) is not int or errors != 0 or scan != "idle":
+        return result("unknown", "incomplete-pool-observation")
+    return result("ok", "online-no-known-data-errors-and-idle")
+
+
+def storage(doc, required):
+    """Match the snapshot to an independent inventory; never run zpool on the host."""
+    need(required and len(required) <= 64, "expected-one-to-64-required-pools")
+    expected = {pool_id(alias) for alias in required}
+    need(len(expected) == len(required), "duplicate-required-pool")
+    records = doc.get("pools")
+    need(isinstance(records, list) and len(records) <= 64, "invalid-pool-inventory")
+    inventory = {}
+    for value in records:
+        record = object_(value)
+        alias = pool_id(record.get("id"))
+        need(alias not in inventory, "duplicate-observed-pool")
+        inventory[alias] = record
+    need(inventory.keys() == expected, "pool-inventory-mismatch")
+    # Emit only argument positions, not local names. Keep the output deterministic.
+    checks = [dict(position=i, **pool_evidence(inventory[alias]))
+              for i, alias in enumerate(required, start=1)]
+    if any(c["state"] == "hold" for c in checks):
+        return result("hold", "pool-needs-attention", pools=checks)
+    if any(c["state"] == "unknown" for c in checks):
+        return result("unknown", "pool-evidence-incomplete", pools=checks)
+    return result("ok", "all-requested-pools-passed", pools=checks)
+
+
 CHECKS = {"plan": plan, "check": check, "catalog": catalog, "microcode": microcode}
 CODES = {"ok": 0, "hold": 1, "unknown": 2}
 
@@ -178,13 +224,16 @@ def unique_object(pairs):
     return items
 
 
-def evaluate(kind, doc, at):
+def evaluate(kind, doc, at, required_pools=()):
     try:
         object_(doc)
         need(type(doc.get("schema")) is int and doc["schema"] == 1, "unknown-schema")
         need(doc.get("kind") == kind, "snapshot-kind-mismatch")
         observed = instant(doc.get("observed_at"))
         need(age(at, observed) <= 60, "stale-snapshot")
+        if kind == "storage":
+            return storage(doc, required_pools)
+        need(not required_pools, "required-pools-only-for-storage")
         return CHECKS[kind](doc, observed, at)
     except Invalid as exc:
         return result("unknown", str(exc))
@@ -192,9 +241,11 @@ def evaluate(kind, doc, at):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("kind", choices=CHECKS)
+    parser.add_argument("kind", choices=(*CHECKS, "storage"))
     parser.add_argument("snapshot", type=Path, help="normalized JSON file (max 1 MiB)")
     parser.add_argument("--at", metavar="YYYY-MM-DDTHH:MM:SSZ", help="explicit replay time; default: now")
+    parser.add_argument("--require-pool", action="append", default=[], metavar="ID",
+                        help="storage only: repeat for each expected pool alias")
     args = parser.parse_args(argv)
     try:
         # Only regular input files. No directory walks, network requests or host probes.
@@ -205,7 +256,7 @@ def main(argv=None):
         doc = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_object,
                          parse_constant=reject_constant)
         at = instant(args.at) if args.at is not None else datetime.now(timezone.utc)
-        report = evaluate(args.kind, doc, at)
+        report = evaluate(args.kind, doc, at, args.require_pool)
     except Invalid as exc:
         report = result("unknown", str(exc))
     except (OSError, UnicodeError, RecursionError, ValueError):

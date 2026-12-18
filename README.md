@@ -7,6 +7,7 @@ An offline second opinion before and after maintenance. Give it a small JSON sna
 | `plan` | Were both Minecraft player checks successful and empty? | A player joined between the image pull and redeployment. |
 | `check` | Did a Nextcloud functional probe pass **after** the update? | The web server answers, but a database upgrade is still needed. |
 | `catalog` | Did the TrueNAS Apps engine start and the catalog populate following a successful sync in this boot? | The last success came from the previous boot. |
+| `storage` | Are all explicitly expected ZFS pools online, idle and reporting no known data errors? | A pool is omitted, degraded, or in the middle of resilvering. |
 | `microcode` | On one documented AMD CPU signature, what do the reported revisions and Linux TSA status actually say? | One logical CPU is missing or the kernel reports only partial mitigation. |
 
 ## Run the examples
@@ -19,6 +20,7 @@ python3 -B -m guard plan examples/empty-roster.json --at "$at"
 python3 -B -m guard plan examples/player-joined.json --at "$at"
 python3 -B -m guard check examples/nextcloud.json --at "$at"
 python3 -B -m guard catalog examples/catalog.json --at "$at"
+python3 -B -m guard storage examples/storage.json --require-pool system --require-pool files --at "$at"
 python3 -B -m guard microcode examples/rembrandt.json --at "$at"
 ```
 
@@ -37,6 +39,14 @@ The files in [examples/](examples/) are the input contract, **not** raw API resp
 * **Nextcloud:** Set `updated_at` to completion time, not the start of the update. From a later request to **that instance’s** `status.php`, record HTTP status and JSON booleans `installed`, `maintenance`, and `needsDbUpgrade` (rename the last to `needs_db_upgrade`). The probe is valid for 60 seconds. A pass does not test login, WebDAV or uploads. [Upstream status endpoint](https://github.com/nextcloud/server/blob/master/status.php).
 * **TrueNAS catalog:** This diagnostic models a normalized **27.0.x** Apps startup snapshot; other release series are unknown. Record the engine state, boot time and status of the latest catalog sync job, with its completion time and the number of catalog entries for success. Before a sync has been observed, the first five minutes are a grace window, not a success. Old cached entries cannot substitute for a successful post-boot sync. An in-progress job is reported as in progress, not retried. The five-minute window is a project policy, not a TrueNAS service guarantee. See the [versioned catalog API](https://api.truenas.com/v27.0/api_methods_catalog.html). No API client, resync, reboot or repair is invoked. The tool is fixture-tested, not certified on TrueNAS hardware.
 * **AMD microcode/TSA:** For observations made on the physical host, normalize the online logical CPU IDs and the vendor, family, model, stepping and reported revision for **each** ID. Example source fields on Linux are the online mask in `/sys/devices/system/cpu/online`, per-CPU records in `/proc/cpuinfo` and the literal contents (without trailing newline) of `/sys/devices/system/cpu/vulnerabilities/tsa`. `context: "host"` must come from the operator, not from the absence of a hypervisor flag. A VM, container or unknown context cannot attest to host mitigation. Use `"guest"`, `"container"` or `"unknown"` in those cases. A status that is missing, unrecognized or contradictory remains inconclusive.
+
+### ZFS pre-maintenance check
+
+Choose the pools you need **before** collecting the snapshot. Give each a local alias, then pass each alias once with `--require-pool` (1–64 unique IDs; start with an ASCII letter or digit and use at most 64 letters, digits, dots, underscores or hyphens). Do not build that list from the very snapshot being checked: a failed collector might silently omit an unavailable pool. The report requires an exact match; filter unrelated pools out of the input.
+
+From one fresh observation, record the pool's uppercase `health`, nonnegative integer count of **known permanent data errors**, and normalized current `scan` (`idle`, `scrubbing`, `resilvering` or `paused`). Use `idle` for no *current* scan, not for a paused scan. Do not copy a vdev's READ/WRITE/CKSUM counters into the data-error count. Enter zero only if the underlying observation explicitly reports no known data errors. Leave unknown fields absent rather than guessing.
+
+Only ONLINE + zero known data errors + an idle scan passes. Active scans block **as a maintenance policy**, not because a scrub itself is unhealthy. After an exact inventory match, the JSON contains one result per argument in CLI order (1-based `position`, no pool names). A known hold takes precedence over an unknown field; either stops the gate. This preflight does not start a scan, inspect devices, verify backups, assess scrub recency, or certify disk health.
 
 ### What the AMD result covers
 
