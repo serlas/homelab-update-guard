@@ -1,0 +1,9 @@
+{
+  "schema": 1,
+  "kind": "storage",
+  "observed_at": "2030-01-15T09:59:55Z",
+  "pools": [
+    {"id": "system", "health": "ONLINE", "known_data_errors": 0, "scan": "idle"},
+    {"id": "files", "health": "ONLINE", "known_data_errors": 0, "scan": "idle"}
+  ]
+}
