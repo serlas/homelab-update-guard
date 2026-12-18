@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "kind": "catalog",
+  "observed_at": "2030-01-15T10:00:00Z",
+  "release": "27.0.1",
+  "booted_at": "2030-01-15T09:45:00Z",
+  "engine": "running",
+  "sync": "success",
+  "sync_finished_at": "2030-01-15T09:49:00Z",
+  "catalog_entries": 42
+}

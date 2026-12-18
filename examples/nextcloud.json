@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "kind": "check",
+  "observed_at": "2030-01-15T10:00:00Z",
+  "updated_at": "2030-01-15T09:57:10Z",
+  "probe": {
+    "at": "2030-01-15T09:59:55Z",
+    "status_code": 200,
+    "installed": true,
+    "maintenance": false,
+    "needs_db_upgrade": false
+  }
+}

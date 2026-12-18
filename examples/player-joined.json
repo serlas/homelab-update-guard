@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "kind": "plan",
+  "observed_at": "2030-01-15T10:00:00Z",
+  "before_pull": {
+    "probe_ok": true,
+    "players": 0,
+    "at": "2030-01-15T09:59:15Z"
+  },
+  "before_redeploy": {
+    "probe_ok": true,
+    "players": 1,
+    "at": "2030-01-15T09:59:58Z"
+  }
+}
